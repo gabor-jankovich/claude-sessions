@@ -536,11 +536,32 @@ def resume_session(session: dict, fork: bool = False) -> None:
 
 
 def prompt_label(session: dict, labels: dict[str, str]) -> None:
-    """Ask for a label for the session and persist it. Empty input clears it."""
+    """Ask for a label for the session and persist it.
+
+    Empty input clears it; esc / ctrl-c cancels. Uses fzf as the text field
+    rather than input(): when launched from a shell key binding the terminal
+    is still in the line editor's raw mode, where Enter never ends a line.
+    """
     sid = session["session_id"]
-    current = labels.get(sid, "")
-    print(f"\nLabel for: {session['first_prompt'][:80]}")
-    new = input(f"Label [{current}] (empty clears): ").strip()
+    result = subprocess.run(
+        [
+            "fzf",
+            "--print-query",
+            f"--query={labels.get(sid, '')}",
+            "--prompt=Label> ",
+            f"--header=enter: save (empty clears)  ·  esc: cancel\n"
+            f"{session['first_prompt'][:80]}",
+            "--height=40%",
+            "--layout=reverse",
+            "--info=hidden",
+        ],
+        input=b"",
+        stdout=subprocess.PIPE,
+    )
+    # 0 = match, 1 = no match (the normal case: the list is empty).
+    if result.returncode not in (0, 1):
+        return  # cancelled
+    new = result.stdout.decode().split("\n", 1)[0].strip()
     if new:
         labels[sid] = new
     else:
